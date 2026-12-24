@@ -1,6 +1,6 @@
 # midrun
 
-Snapshot an Actor and try several models/prompts from that exact point.
+Evaluate the outcome/performance/output of an Agent during a run at the time of swapping out models/prompts/tools.
 
 ## The Goal
 
