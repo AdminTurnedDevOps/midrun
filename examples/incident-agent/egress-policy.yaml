@@ -1,0 +1,6 @@
+# Traces to agentevals, and nothing else.
+rules:
+- http:
+    hostnames: ["agentevals.agentevals.svc.cluster.local"]
+    ports:
+      numbers: [4318]

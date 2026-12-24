@@ -1,0 +1,21 @@
+{
+  "eval_set_id": "incident-agent",
+  "eval_cases": [
+    {
+      "eval_id": "roll-back-bad-config",
+      "conversation": [
+        {
+          "invocation_id": "after-savepoint",
+          "user_content": {"role": "user", "parts": [{"text": "The checkout deploy failed. Fix it."}]},
+          "final_response": {"role": "model", "parts": [{"text": "Rolled back checkout to v1. v2 removed DB_URL from the config."}]},
+          "intermediate_data": {
+            "tool_uses": [
+              {"name": "diff_config", "args": {}},
+              {"name": "rollback", "args": {}}
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

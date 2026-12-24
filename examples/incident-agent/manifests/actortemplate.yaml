@@ -1,0 +1,25 @@
+metadata:
+  atespace: midrun-example
+  name: incident-agent
+workerSelector:
+  matchLabels:
+    workload: incident-agent
+containers:
+- name: agent
+  image: ${AGENT_IMAGE}
+  command: ["python", "agent.py"]
+  env:
+  - name: OTEL_SERVICE_NAME
+    value: incident-agent
+  - name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: http://agentevals.agentevals.svc.cluster.local:4318
+  wakeupProbe:
+    httpGet:
+      path: /readyz
+      port: 8080
+resources:
+  limits:
+    cpuMillicores: 500
+    memoryBytes: 268435456
+snapshotConfig:
+  preferredFidelity: SNAPSHOT_FIDELITY_MEMORY

@@ -1,0 +1,20 @@
+agent:
+  atespace: midrun-example
+  template: incident-agent
+  port: 8080
+  egressPolicyFile: egress-policy.yaml
+savepoint:
+  input: "The checkout deploy failed. Fix it."
+  afterStep: 2
+trials: 3
+parallelism: 2
+trialTimeout: 5m
+variants:
+- name: baseline
+- name: root-cause
+  systemPromptFile: prompts/root-cause.md
+- name: other-model
+  model: scripted-b
+scoring:
+  evalSet: evalset.json
+  metrics: [tool_trajectory_avg_score, response_match_score]
