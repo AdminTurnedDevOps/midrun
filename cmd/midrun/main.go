@@ -5,15 +5,14 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"os/signal"
 	"syscall"
 
+	"github.com/spf13/cobra"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -23,109 +22,113 @@ import (
 	"github.com/AdminTurnedDevOps/midrun/internal/substrate"
 )
 
-const usage = `Usage:
-  midrun run -f config.yaml [flags]
-  midrun validate -f config.yaml
-
-Run "midrun run -h" for flags.
-`
-
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	// Restore the default handling, so a second Ctrl-C skips cleanup.
 	context.AfterFunc(ctx, stop)
-	err := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	err := newRootCmd().ExecuteContext(ctx)
 	stop()
-	if errors.Is(err, flag.ErrHelp) {
-		return
-	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "midrun:", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 {
-		_, _ = fmt.Fprint(stderr, usage)
-		return errors.New("no command given")
+func newRootCmd() *cobra.Command {
+	root := &cobra.Command{
+		Use:           "midrun",
+		Short:         "Save an agent mid-run and compare prompts and models from that exact point",
+		SilenceErrors: true, // main prints them
+		SilenceUsage:  true, // a failed run is not a usage mistake
 	}
-	switch args[0] {
-	case "run":
-		return runCmd(ctx, args[1:], stdout, stderr)
-	case "validate":
-		fs := flags("validate", stderr)
-		file := fs.String("f", "", "config file (required)")
-		if err := fs.Parse(args[1:]); err != nil {
+	root.AddCommand(newRunCmd(), newValidateCmd())
+	return root
+}
+
+func addFileFlag(cmd *cobra.Command, file *string) {
+	cmd.Flags().StringVarP(file, "file", "f", "", "config file (required)")
+	if err := cmd.MarkFlagRequired("file"); err != nil {
+		panic(err) // only if the flag above is missing
+	}
+}
+
+func newValidateCmd() *cobra.Command {
+	var file string
+	cmd := &cobra.Command{
+		Use:   "validate -f config.yaml",
+		Short: "Check a config file without touching the cluster",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := config.Load(file)
+			if err != nil {
+				return err
+			}
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s is valid: %d variants, %d trials each\n", file, len(cfg.Variants), cfg.Trials)
 			return err
-		}
-		cfg, err := load(*file)
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintf(stdout, "%s is valid: %d variants, %d trials each\n", *file, len(cfg.Variants), cfg.Trials)
-		return err
-	case "-h", "--help", "help":
-		_, err := fmt.Fprint(stdout, usage)
-		return err
+		},
 	}
-	_, _ = fmt.Fprint(stderr, usage)
-	return fmt.Errorf("unknown command %q", args[0])
+	addFileFlag(cmd, &file)
+	return cmd
 }
 
-func flags(name string, stderr io.Writer) *flag.FlagSet {
-	fs := flag.NewFlagSet("midrun "+name, flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	return fs
+type runOptions struct {
+	file      string
+	kubeCtx   string
+	bin       string
+	tokenFile string
+	evalsURL  string
+	evalsGRPC string
+	out       string
+	keep      bool
 }
 
-func load(file string) (*config.Config, error) {
-	if file == "" {
-		return nil, errors.New("-f is required")
+func newRunCmd() *cobra.Command {
+	var o runOptions
+	cmd := &cobra.Command{
+		Use:   "run -f config.yaml",
+		Short: "Make the save point, run every variant from it and compare the scores",
+		Args:  cobra.NoArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return o.run(cmd) },
 	}
-	return config.Load(file)
+	addFileFlag(cmd, &o.file)
+	f := cmd.Flags()
+	f.StringVar(&o.kubeCtx, "context", "", "kubeconfig context (default: the current one)")
+	f.StringVar(&o.bin, "kubectl-ate", "kubectl-ate", "kubectl-ate binary")
+	f.StringVar(&o.tokenFile, "token-file", "", "bearer token file for Substrate (default: kubectl-ate's shared identity)")
+	f.StringVar(&o.evalsURL, "agentevals-url", "http://localhost:8001", "agentevals REST API")
+	f.StringVar(&o.evalsGRPC, "agentevals-grpc", "localhost:8002", "agentevals gRPC API")
+	f.StringVar(&o.out, "out", "out", "directory for traces and results")
+	f.BoolVar(&o.keep, "keep", false, "keep the actors and the tag for debugging")
+	return cmd
 }
 
-func runCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	fs := flags("run", stderr)
-	var (
-		file      = fs.String("f", "", "config file (required)")
-		kubeCtx   = fs.String("context", "", "kubeconfig context (default: the current one)")
-		bin       = fs.String("kubectl-ate", "kubectl-ate", "kubectl-ate binary")
-		tokenFile = fs.String("token-file", "", "bearer token file for Substrate (default: kubectl-ate's shared identity)")
-		evalsURL  = fs.String("agentevals-url", "http://localhost:8001", "agentevals REST API")
-		evalsGRPC = fs.String("agentevals-grpc", "localhost:8002", "agentevals gRPC API")
-		out       = fs.String("out", "out", "directory for traces and results")
-		keep      = fs.Bool("keep", false, "keep the actors and the tag for debugging")
-	)
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	cfg, err := load(*file)
+func (o *runOptions) run(cmd *cobra.Command) error {
+	ctx := cmd.Context()
+	cfg, err := config.Load(o.file)
 	if err != nil {
 		return err
 	}
-	if _, err := exec.LookPath(*bin); err != nil {
+	if _, err := exec.LookPath(o.bin); err != nil {
 		return fmt.Errorf("finding kubectl-ate: %w", err)
 	}
-	conn, err := grpc.NewClient(*evalsGRPC, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(o.evalsGRPC, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return fmt.Errorf("connecting to agentevals: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
-	scorer := score.New(*evalsURL, conn)
+	scorer := score.New(o.evalsURL, conn)
 	if err := scorer.Check(ctx, cfg.Scoring.Metrics); err != nil {
 		return err
 	}
 
 	r := runner.New(&substrate.Client{
-		Bin: *bin, Context: *kubeCtx, TokenFile: *tokenFile,
+		Bin: o.bin, Context: o.kubeCtx, TokenFile: o.tokenFile,
 		Atespace: cfg.Agent.Atespace, Template: cfg.Agent.Template,
-	}, scorer, slog.New(slog.NewTextHandler(stderr, nil)), *out)
-	r.Keep = *keep
+	}, scorer, slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil)), o.out)
+	r.Keep = o.keep
 	res, err := r.Run(ctx, cfg)
 	if res != nil { // a cleanup error still comes with results
-		if printErr := res.Print(stdout); printErr != nil {
+		if printErr := res.Print(cmd.OutOrStdout()); printErr != nil {
 			return errors.Join(err, printErr)
 		}
 		if err == nil && res.ValidTrials() == 0 {

@@ -211,7 +211,7 @@ Then check these:
 - Tools that change things outside the actor are not undone between copies.
 - Write the eval set for what should happen after the save point.
 
-Agents in other languages can implement the three endpoints in the [design doc](docs/superpowers/specs/2026-12-24-midrun-design.md#agent-contract).
+Agents in other languages can implement the three endpoints in the [agent contract](docs/agent-contract.md).
 
 ## Cleanup
 
