@@ -1,3 +1,4 @@
+import http.client
 import json
 import random
 import threading
@@ -205,6 +206,17 @@ def test_unknown_fields_are_rejected(harness, path, body):
     h = harness(recording_loop([]))
     status, reply = h.call("POST", f"/midrun/v1/{path}", body)
     assert status == 400 and "unknown" in reply["error"]
+
+
+@pytest.mark.parametrize("length", [(10 << 20) + 1, -1])
+def test_bad_body_lengths_are_rejected_without_reading(harness, length):
+    h = harness(recording_loop([]))
+    conn = http.client.HTTPConnection(*h.server.server_address, timeout=2)
+    conn.putrequest("POST", "/midrun/v1/run")
+    conn.putheader("Content-Length", str(length))
+    conn.endheaders()  # no body follows, so reading it would block
+    assert conn.getresponse().status == 400
+    conn.close()
 
 
 def test_copies_with_the_same_random_state_get_different_trace_ids(harness):

@@ -15,17 +15,32 @@ import (
 
 	aev1 "github.com/agentevals-dev/agentevals/gen/go/agentevals/api/v1alpha1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 )
 
 type fakeEval struct {
 	aev1.UnimplementedEvaluationServiceServer
 	got    *aev1.EvaluateTracesRequest
 	result *aev1.RunResult
+	hang   bool
+}
+
+func (f *fakeEval) ListMetrics(ctx context.Context, _ *aev1.ListMetricsRequest) (*aev1.ListMetricsResponse, error) {
+	if f.hang {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return &aev1.ListMetricsResponse{}, nil
 }
 
 func (f *fakeEval) EvaluateTraces(req *aev1.EvaluateTracesRequest, s grpc.ServerStreamingServer[aev1.EvaluateTracesResponse]) error {
 	f.got = req
+	if f.hang {
+		<-s.Context().Done()
+		return s.Context().Err()
+	}
 	if err := s.Send(&aev1.EvaluateTracesResponse{Event: &aev1.EvaluateTracesResponse_Progress{Progress: &aev1.EvaluationProgress{}}}); err != nil {
 		return err
 	}
@@ -119,6 +134,22 @@ func TestEvaluateRejectsUnusableResults(t *testing.T) {
 		if _, err := c.Evaluate(context.Background(), nil, []byte("{}"), []string{"a"}); err == nil {
 			t.Errorf("%s: no error", name)
 		}
+	}
+}
+
+func TestHungAgentevalsTimesOut(t *testing.T) {
+	c := newClient(t, &fakeEval{hang: true}, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"data":[]}`) })
+	c.checkTimeout, c.evalTimeout = 50*time.Millisecond, 50*time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.Check(ctx, nil); status.Code(errors.Unwrap(err)) != codes.DeadlineExceeded {
+		t.Errorf("check: err = %v", err)
+	}
+	if _, err := c.Evaluate(ctx, nil, []byte("{}"), nil); status.Code(errors.Unwrap(err)) != codes.DeadlineExceeded {
+		t.Errorf("evaluate: err = %v", err)
+	}
+	if ctx.Err() != nil {
+		t.Error("only the caller's deadline stopped it")
 	}
 }
 

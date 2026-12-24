@@ -57,7 +57,11 @@ type Client struct {
 }
 
 func New(baseURL string) *Client {
-	return &Client{BaseURL: baseURL, HTTP: &http.Client{Timeout: 30 * time.Second}, Poll: time.Second}
+	return &Client{BaseURL: baseURL, Poll: time.Second, HTTP: &http.Client{
+		Timeout: 30 * time.Second,
+		// An agent must not be able to send midrun to another address.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
 }
 
 func (c *Client) Run(ctx context.Context, req RunRequest) error {

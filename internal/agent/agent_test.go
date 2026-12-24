@@ -105,3 +105,24 @@ func TestWaitForDeadlineDuringACallIsNotSilence(t *testing.T) {
 		t.Errorf("status = %+v, err = %v", s, err)
 	}
 }
+
+func TestRedirectsAreNotFollowed(t *testing.T) {
+	var hits atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = io.WriteString(w, `{"state":"completed"}`)
+	}))
+	t.Cleanup(other.Close)
+	c := client(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+	})
+	if _, err := c.Status(context.Background()); err == nil || !strings.Contains(err.Error(), "307") {
+		t.Errorf("status: err = %v", err)
+	}
+	if err := c.Continue(context.Background(), ContinueRequest{SystemPrompt: "secret"}); err == nil || !strings.Contains(err.Error(), "307") {
+		t.Errorf("continue: err = %v", err)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("followed %d redirects", n)
+	}
+}

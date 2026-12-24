@@ -122,3 +122,17 @@ func TestCommandsLeaveTheProcessGroup(t *testing.T) {
 		t.Errorf("child process group = %q, same as midrun", got)
 	}
 }
+
+func TestWarningsAreShownOnce(t *testing.T) {
+	c, _ := fake(t, `echo "Warning: no --token-file given; shared" >&2; echo "other output" >&2`)
+	var got []string
+	c.Warn = func(msg string) { got = append(got, msg) }
+	for range 3 {
+		if err := c.ResumeActor(context.Background(), "a1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 1 || got[0] != "no --token-file given; shared" {
+		t.Errorf("warnings = %q", got)
+	}
+}

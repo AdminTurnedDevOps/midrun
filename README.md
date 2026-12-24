@@ -111,7 +111,7 @@ Tested with:
 |---|---|
 | Agent Substrate and `kubectl-ate` | v1.1.0, gVisor workers |
 | agentevals | v0.20.1 |
-| Go | 1.24+ |
+| Go | 1.26+ |
 | Python, for Python agents only | 3.11+ |
 | Docker, `kubectl`, `helm`, `envsubst` | any recent version |
 

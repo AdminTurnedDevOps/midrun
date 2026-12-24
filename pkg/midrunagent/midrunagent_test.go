@@ -197,7 +197,7 @@ func TestSpansAfterContinueBelongToTheTrial(t *testing.T) {
 	for i, s := range all {
 		attrs := map[string]string{}
 		for _, a := range s.Attributes {
-			attrs[string(a.Key)] = a.Value.Emit()
+			attrs[string(a.Key)] = a.Value.String()
 		}
 		want := "trial-1"
 		if i < 2 {

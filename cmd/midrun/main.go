@@ -121,10 +121,12 @@ func (o *runOptions) run(cmd *cobra.Command) error {
 		return err
 	}
 
+	log := slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil))
 	r := runner.New(&substrate.Client{
 		Bin: o.bin, Context: o.kubeCtx, TokenFile: o.tokenFile,
 		Atespace: cfg.Agent.Atespace, Template: cfg.Agent.Template,
-	}, scorer, slog.New(slog.NewTextHandler(cmd.ErrOrStderr(), nil)), o.out)
+		Warn: func(msg string) { log.Warn(msg) },
+	}, scorer, log, o.out)
 	r.Keep = o.keep
 	res, err := r.Run(ctx, cfg)
 	if res != nil { // a cleanup error still comes with results

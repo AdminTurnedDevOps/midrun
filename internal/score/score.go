@@ -34,6 +34,9 @@ type Client struct {
 	http    *http.Client
 	eval    aev1.EvaluationServiceClient
 	poll    time.Duration
+
+	checkTimeout time.Duration
+	evalTimeout  time.Duration // for scoring one trial
 }
 
 // New returns a client for the agentevals REST API at baseURL and its gRPC API
@@ -44,6 +47,9 @@ func New(baseURL string, conn grpc.ClientConnInterface) *Client {
 		http:    &http.Client{Timeout: 30 * time.Second},
 		eval:    aev1.NewEvaluationServiceClient(conn),
 		poll:    time.Second,
+
+		checkTimeout: 30 * time.Second,
+		evalTimeout:  5 * time.Minute,
 	}
 }
 
@@ -54,6 +60,8 @@ type session struct {
 
 // Check reports whether both agentevals APIs answer and know the metrics.
 func (c *Client) Check(ctx context.Context, metrics []string) error {
+	ctx, cancel := context.WithTimeout(ctx, c.checkTimeout)
+	defer cancel()
 	if _, err := c.sessions(ctx); err != nil {
 		return fmt.Errorf("agentevals REST API at %s: %w", c.baseURL, err)
 	}
@@ -181,6 +189,8 @@ func CheckTrace(trace []byte, trialID string, sent int) error {
 
 // Evaluate scores one trace against the eval set.
 func (c *Client) Evaluate(ctx context.Context, trace, evalSet []byte, metrics []string) ([]Metric, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.evalTimeout)
+	defer cancel()
 	set := &structpb.Struct{}
 	if err := set.UnmarshalJSON(evalSet); err != nil {
 		return nil, fmt.Errorf("decoding eval set: %w", err)

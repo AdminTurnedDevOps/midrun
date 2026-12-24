@@ -204,6 +204,9 @@ def _optional_text(body: dict[str, Any], key: str) -> str | None:
     return None if body.get(key) is None else _text(body, key)
 
 
+_MAX_BODY = 10 << 20
+
+
 def _provider() -> TracerProvider:
     """Reuse the SDK provider the agent set up, or export over OTLP."""
     current = trace.get_tracer_provider()
@@ -239,7 +242,10 @@ def make_server(
 
         def do_POST(self) -> None:
             try:
-                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+                length = int(self.headers.get("Content-Length", 0))
+                if not 0 <= length <= _MAX_BODY:
+                    raise ValueError(f"body must be at most {_MAX_BODY} bytes")
+                body = json.loads(self.rfile.read(length) or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError("body must be a JSON object")
                 if self.path == "/midrun/v1/run":

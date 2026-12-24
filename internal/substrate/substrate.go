@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -32,6 +33,9 @@ type Client struct {
 	TokenFile string // bearer token file, or empty for the shared identity
 	Atespace  string
 	Template  string
+
+	Warn   func(msg string) // gets each kubectl-ate warning once; may be nil
+	warned sync.Map
 }
 
 // CreateActor creates a suspended actor. An empty tag starts it fresh.
@@ -179,6 +183,7 @@ func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
+	c.warn(stderr.String())
 	if err == nil {
 		return stdout.Bytes(), nil
 	}
@@ -193,7 +198,22 @@ func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
 	return nil, fmt.Errorf("%s: %w: %s", what, err, msg)
 }
 
-// clean drops the shared identity warning kubectl-ate prints on every call.
+// warn passes on warnings such as acting as the shared identity. kubectl-ate
+// repeats them on every call, so each one is passed on once.
+func (c *Client) warn(stderr string) {
+	if c.Warn == nil {
+		return
+	}
+	for _, line := range strings.Split(stderr, "\n") {
+		if msg, ok := strings.CutPrefix(line, "Warning: "); ok {
+			if _, seen := c.warned.LoadOrStore(msg, true); !seen {
+				c.Warn(msg)
+			}
+		}
+	}
+}
+
+// clean keeps the shared identity warning out of errors. warn reports it.
 func clean(stderr string) string {
 	var keep []string
 	for _, line := range strings.Split(stderr, "\n") {
