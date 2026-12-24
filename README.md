@@ -24,6 +24,28 @@ The goal is to answer one question: from this exact point in an agent's run, whi
 
 midrun runs an agent to a chosen step, saves it as a Substrate tag (the resource that saves a copy of an Actors snapshot and prevents the system from deleting it), starts several copies per variant from that tag, and scores each copy with agentevals.
 
+## How Is This Different From Other Evals?
+
+The scoring isn't: agentevals does that, after each copy finishes. The difference is where each copy starts.
+
+A normal eval runs the agent from the beginning every time, so two runs can take different paths before they reach the step you care about. midrun runs the agent once, saves it partway through, and starts every copy from that same moment. The prompt or model is swapped once per copy, at the save point.
+
+You can get part of this by saving the message history and calling the model again with a new prompt. Some frameworks support that directly, such as [LangGraph's time travel](https://docs.langchain.com/oss/python/langgraph/use-time-travel). What differs is how much gets copied:
+
+| | Replaying message history | midrun |
+|---|---|---|
+| Conversation | Yes | Yes |
+| Files the agent changed | Only if you save and restore them | Yes |
+| The agent's memory and running processes | No | Yes |
+| Works across agent frameworks | You build it for each one | Yes, through the [agent contract](docs/agent-contract.md) |
+| Copies isolated from each other | You build it | Yes, one Actor each |
+
+For example, a coding agent may have spent 20 steps cloning a repo, installing packages, editing files and starting a dev server. The message history describes that work, but a new run doesn't have it. A midrun copy does.
+
+**Use midrun when** the agent builds up state as it works, reaching the interesting step is slow or expensive, or you already run agents on Agent Substrate.
+
+**Don't use midrun when** the agent only calls APIs and keeps everything in its messages. Replaying the history is simpler. midrun also can't copy anything outside the Actor, such as a remote database.
+
 ## Requirements
 
 - Agent Substrate
