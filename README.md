@@ -234,3 +234,9 @@ go test -race ./...
 python3 -m venv .venv && .venv/bin/pip install -e 'python[dev]'
 .venv/bin/pytest python/tests
 ```
+
+## FAQ
+
+What if you want to test with existing Actors?
+
+> midrun can't do that today, but Substrate makes it possible. You can suspend an existing actor, tag it, and resume it. The tag is a separate copy, so the test copies never change the original.
