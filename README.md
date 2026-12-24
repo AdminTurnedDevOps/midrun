@@ -240,3 +240,7 @@ python3 -m venv .venv && .venv/bin/pip install -e 'python[dev]'
 What if you want to test with existing Actors?
 
 > midrun can't do that today, but Substrate makes it possible. You can suspend an existing actor, tag it, and resume it. The tag is a separate copy, so the test copies never change the original.
+
+What's the Contract?
+
+< It's the agreement between midrun and the agent code running inside the Actor: midrun promises to send certain requests, and the agent promises to respond in a certain way.
