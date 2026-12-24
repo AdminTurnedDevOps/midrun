@@ -1,6 +1,6 @@
 # Agent contract
 
-midrun can run any agent that serves these three HTTP endpoints. Python agents get them from the helper in `python/`. Use this page to write an agent in another language.
+midrun can run any agent that serves these three HTTP endpoints. Go agents get them from `pkg/midrunagent` and Python agents from the helper in `python/`. Use this page to write an agent in another language.
 
 ## Steps
 

@@ -28,6 +28,7 @@ midrun runs an agent to a chosen step, saves it as a Substrate tag (the resource
 
 - Agent Substrate
 - Agentevals
+- `kubectl-ate`
 
 ## How It Works
 
@@ -111,7 +112,7 @@ Tested with:
 | Agent Substrate and `kubectl-ate` | v1.1.0, gVisor workers |
 | agentevals | v0.20.1 |
 | Go | 1.24+ |
-| Python, for the agent helper | 3.11+ |
+| Python, for Python agents only | 3.11+ |
 | Docker, `kubectl`, `helm`, `envsubst` | any recent version |
 
 Install Substrate with its [quickstart](https://github.com/agent-substrate/substrate/blob/v1.1.0/docs/get-started/quickstart.md). Keep the `--ingress-allowed-spiffe-ids` flag it uses, because midrun reaches agents through `kubectl ate proxy actor`.
@@ -134,6 +135,8 @@ The example agent under `examples/` fixes a failed deploy. Its model is scripted
    docker push localhost:5001/midrun-incident-agent:0.1.0
    export AGENT_IMAGE=$(docker inspect --format '{{index .RepoDigests 0}}' localhost:5001/midrun-incident-agent:0.1.0)
    ```
+
+   This is the Python version. For the same agent in Go, use `-f examples/incident-agent/go/Dockerfile`.
 
 3. Create the workers. Run this one from your Substrate v1.1.0 checkout, with `MIDRUN` set to the path of this repo:
 
@@ -183,7 +186,29 @@ Traces and `results.json` are saved under `out/<run ID>`. Traces can contain pro
 
 ## Use your own agent
 
-Put `ctx.checkpoint()` before every model call, and read the prompt and model from `ctx` each time:
+Add the library for your agent's language. Put a checkpoint before every model call, and read the prompt and model from the library each time.
+
+Go, with `pkg/midrunagent`:
+
+```go
+import "github.com/AdminTurnedDevOps/midrun/pkg/midrunagent"
+
+func loop(s *midrunagent.Session) (string, error) {
+	messages := []string{s.Input()}
+	for {
+		ctx := s.Checkpoint()
+		reply, err := callModel(ctx, s.Model(), s.SystemPrompt(), messages)
+		...
+	}
+	return answer, nil
+}
+
+err := midrunagent.Serve(ctx, loop, midrunagent.Options{Name: "my-agent", SystemPrompt: "...", Model: "..."})
+```
+
+Start every span from the context the latest `Checkpoint` returned, and do not replace the global tracer provider that `Serve` sets.
+
+Python, with `python/`:
 
 ```python
 from midrun_agent import serve
@@ -201,13 +226,13 @@ serve(loop, name="my-agent", system_prompt="...", model="...")
 
 Then check these:
 
-- Emit `chat` and `execute_tool` spans with [OpenTelemetry GenAI attributes](https://github.com/agentevals-dev/agentevals/blob/v0.20.1/docs/otel-compatibility.md). See `examples/incident-agent/agent.py`.
+- Emit `chat` and `execute_tool` spans with [OpenTelemetry GenAI attributes](https://github.com/agentevals-dev/agentevals/blob/v0.20.1/docs/otel-compatibility.md). See `examples/incident-agent/agent.py` or `examples/incident-agent/go/main.go`.
 - Do not set `agentevals.session_name`. Every copy would share it.
 - In the template, set `preferredFidelity: SNAPSHOT_FIDELITY_MEMORY` and `OTEL_EXPORTER_OTLP_ENDPOINT`.
 - In the egress policy, allow agentevals and your model. Use full service names ending in `.svc.cluster.local`, because short ones may not resolve inside an actor.
 - Keep model keys out of the template with Substrate's [egress credential injection](https://github.com/agent-substrate/substrate/blob/v1.1.0/docs/guides/egress-credential-injection.md).
-- Reopen model connections after `ctx.checkpoint()` returns, or let your client retry. Suspending the actor closes them.
-- Reseed any random number generator other than Python's `random` after `ctx.checkpoint()` returns. Copies share its state.
+- Reopen model connections after the checkpoint returns, or let your client retry. Suspending the actor closes them.
+- Copies share random number state. In Python, reseed any generator other than `random` after the checkpoint returns. In Go, use `crypto/rand` for anything that must differ between copies, because the top-level `math/rand` functions cannot be reseeded reliably.
 - Tools that change things outside the actor are not undone between copies.
 - Write the eval set for what should happen after the save point.
 
@@ -244,3 +269,7 @@ What if you want to test with existing Actors?
 What's the Contract?
 
 < It's the agreement between midrun and the agent code running inside the Actor: midrun promises to send certain requests, and the agent promises to respond in a certain way.
+
+What Agent Frameworks/languages are supported?
+
+< Python and Go. A lot of Agents today are written in Python, but the world is moving toward Go as the run for an Agent is much more efficient and faster if it's written in Go

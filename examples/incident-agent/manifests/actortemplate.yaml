@@ -7,7 +7,6 @@ workerSelector:
 containers:
 - name: agent
   image: ${AGENT_IMAGE}
-  command: ["python", "agent.py"]
   env:
   - name: OTEL_SERVICE_NAME
     value: incident-agent
