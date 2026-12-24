@@ -268,8 +268,8 @@ What if you want to test with existing Actors?
 
 What's the Contract?
 
-< It's the agreement between midrun and the agent code running inside the Actor: midrun promises to send certain requests, and the agent promises to respond in a certain way.
+> It's the agreement between midrun and the agent code running inside the Actor: midrun promises to send certain requests, and the agent promises to respond in a certain way.
 
 What Agent Frameworks/languages are supported?
 
-< Python and Go. A lot of Agents today are written in Python, but the world is moving toward Go as the run for an Agent is much more efficient and faster if it's written in Go
+> Python and Go. A lot of Agents today are written in Python, but the world is moving toward Go as the run for an Agent is much more efficient and faster if it's written in Go
